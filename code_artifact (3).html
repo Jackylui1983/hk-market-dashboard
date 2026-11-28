@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>港股全天候智能監察站 | HK Market Radar</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts: Inter & JetBrains Mono (等寬數字字體) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <!-- 載入 FontAwesome 圖示 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- 載入 Chart.js 用於互動資金流向圖表 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 自訂滾動條與數字等寬對齊 */
+        .tabular-nums { font-variant-numeric: tabular-nums; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+        
+        @keyframes pulseGlow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        .live-dot { animation: pulseGlow 2s infinite; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 min-h-screen flex flex-col">
+
+    <!-- 頂部導覽與控制列 -->
+    <header class="sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+        <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- 左側品牌標題 -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20">
+                    <i class="fa-solid fa-chart-line text-lg"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-extrabold tracking-tight">港股全天候智能監察站</h1>
+                        <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                            <span id="live-indicator" class="w-2 h-2 rounded-full bg-emerald-500 live-dot"></span>
+                            <span id="live-status-text">即時串流模擬中</span>
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 font-mono">HKEX RADAR • 最後更新: <span id="last-update-time">--:--:--</span> HKT</p>
+                </div>
+            </div>
+
+            <!-- 右側功能控制按鈕群 -->
+            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                <!-- 模擬盤中跳動開關 -->
+                <button id="toggle-live-btn" onclick="toggleLiveSimulation()" class="px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5 shadow-sm">
+                    <i class="fa-solid fa-pause" id="live-btn-icon"></i>
+                    <span id="live-btn-label">暫停跳價</span>
+                </button>
+
+                <!-- 漲跌配色切換（港股綠升紅跌 vs 紅升綠跌） -->
+                <button onclick="toggleColorConvention()" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5" title="切換漲跌顏色習慣">
+                    <i class="fa-solid fa-palette text-amber-500"></i>
+                    <span id="color-scheme-label">港股配色 (綠升紅跌)</span>
+                </button>
+
+                <!-- 深色/淺色模式切換 -->
+                <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition" title="切換深色/淺色主題">
+                    <i class="fa-solid fa-sun text-amber-400 hidden dark:inline"></i>
+                    <i class="fa-solid fa-moon text-slate-700 inline dark:hidden"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- 1. 頂部宏觀風向與大市溫度計 (4 欄指標卡) -->
+        <section>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="macro-cards-container">
+                <!-- 由 JavaScript 動態渲染恒指、科指、國指與成交額溫度計 -->
+            </div>
+        </section>
+
+        <!-- 2. 核心權重股風向矩陣 (ATMXJ + 金融) -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-compass text-indigo-500"></i>
+                    <h2 class="text-base font-bold">核心權重股風向矩陣（一眼看清科技領漲或高息護盤）</h2>
+                </div>
+                <span class="text-xs text-slate-500 dark:text-slate-400">依即時升跌幅自動排序</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3" id="weight-matrix-container">
+                <!-- 由 JavaScript 動態渲染權重股熱力卡 -->
+            </div>
+        </section>
+
+        <!-- 3. 中央雙欄佈局：左側自選股多維度監控表 (2/3) + 右側即時異動預警日誌 (1/3) -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <!-- 左側：自選股多維度實戰監控表 -->
+            <div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-layer-group text-emerald-500"></i>
+                        <h2 class="text-base font-bold">自選股多維度實戰監控表</h2>
+                    </div>
+                    <!-- 搜尋與篩選控制 -->
+                    <div class="flex items-center gap-2 w-full sm:w-auto">
+                        <div class="relative flex-1 sm:w-48">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                            <input type="text" id="stock-search" oninput="renderAll()" placeholder="搜尋代號或名稱..." class="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                        <select id="sort-select" onchange="renderAll()" class="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none">
+                            <option value="volume_ratio">按量比排序</option>
+                            <option value="change_pct">按升跌幅排序</option>
+                            <option value="turnover">按成交額排序</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto flex-1">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                                <th class="py-2.5 px-2 font-semibold">代號 / 名稱</th>
+                                <th class="py-2.5 px-2 font-semibold text-right">現價 (HKD)</th>
+                                <th class="py-2.5 px-2 font-semibold text-right">升跌幅</th>
+                                <th class="py-2.5 px-2 font-semibold text-right" title="相對過去5日同時段均量倍數">量比</th>
+                                <th class="py-2.5 px-2 font-semibold w-32">日內高低位置</th>
+                                <th class="py-2.5 px-2 font-semibold text-right">成交額</th>
+                                <th class="py-2.5 px-2 font-semibold">實戰訊號</th>
+                            </tr>
+                        </thead>
+                        <tbody id="watchlist-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-sm">
+                            <!-- 由 JavaScript 動態渲染 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 右側：即時異動預警日誌 (Alert Engine) -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-bell text-amber-500"></i>
+                        <h2 class="text-base font-bold">即時異動預警日誌</h2>
+                    </div>
+                    <span class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">15m 防洗版冷卻</span>
+                </div>
+                
+                <div id="alerts-feed-container" class="space-y-3 overflow-y-auto max-h-[380px] pr-1 flex-1">
+                    <!-- 由 JavaScript 動態渲染警報卡片 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. 機構大單逐筆資金流向雷達 (圖表 + 明細) -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-whale text-cyan-500"></i>
+                    <h2 class="text-base font-bold">機構大單逐筆資金流向雷達（單筆 &ge; 100萬港元自動對盤）</h2>
+                </div>
+                <span class="text-xs text-slate-500 dark:text-slate-400">已過濾碎股及非自動對盤成交</span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                <!-- 左側：Chart.js 主動買賣盤對比長條圖 -->
+                <div class="lg:col-span-5 h-72 w-full">
+                    <canvas id="bigOrderChart"></canvas>
+                </div>
+
+                <!-- 右側：最新機構大單逐筆成交明細 -->
+                <div class="lg:col-span-7 overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                                <th class="py-2 px-2 font-semibold">成交時間</th>
+                                <th class="py-2 px-2 font-semibold">股票名稱</th>
+                                <th class="py-2 px-2 font-semibold">買賣方向</th>
+                                <th class="py-2 px-2 font-semibold text-right">成交價</th>
+                                <th class="py-2 px-2 font-semibold text-right">股數</th>
+                                <th class="py-2 px-2 font-semibold text-right">成交金額</th>
+                            </tr>
+                        </thead>
+                        <tbody id="big-orders-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-xs sm:text-sm">
+                            <!-- 由 JavaScript 動態渲染 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. 盤後量化選股：明日重點觀察池 (After-Market Scanner) -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-crosshairs text-rose-500"></i>
+                    <h2 class="text-base font-bold">盤後量化選股：明日重點觀察池（16:30 策略掃描結果）</h2>
+                </div>
+                <span class="text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono">
+                    策略引擎：放量突破20日新高 / 多頭排列 / RSI-14超賣反彈
+                </span>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                            <th class="py-2.5 px-2 font-semibold">代號 / 名稱</th>
+                            <th class="py-2.5 px-2 font-semibold text-right">收市價</th>
+                            <th class="py-2.5 px-2 font-semibold text-right">當日升跌</th>
+                            <th class="py-2.5 px-2 font-semibold text-right">5日量比</th>
+                            <th class="py-2.5 px-2 font-semibold text-right">RSI-14</th>
+                            <th class="py-2.5 px-2 font-semibold text-right">距20天線</th>
+                            <th class="py-2.5 px-2 font-semibold">觸發策略訊號</th>
+                            <th class="py-2.5 px-2 font-semibold w-32">綜合強弱評分</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scanner-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-sm">
+                        <!-- 由 JavaScript 動態渲染 -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 頁尾說明 -->
+    <footer class="border-t border-slate-200 dark:border-slate-800 py-4 px-6 text-center text-xs text-slate-500 dark:text-slate-400">
+        港股全天候智能監察站 (HK Market Radar) • 支援對接 FutuOpenD API / SQLite / Python 量化選股後端 • 數據僅供投資研究與系統展示參考
+    </footer>
+
+    <!-- 核心邏輯與互動渲染腳本 -->
+    <script>
+        // ==========================================
+        // 1. 狀態管理與初始模擬數據
+        // ==========================================
+        let isHkColor = true; // true = 港股傳統 (綠升紅跌), false = A股/美股習慣 (紅升綠跌)
+        let isLiveSimulating = true;
+        let bigOrderChartInstance = null;
+
+        // 大市指數數據
+        const indicesData = [
+            { code: "800000", name: "恒生指數 HSI", price: 20450.80, prevClose: 20180.50, extra: "主板成交: 1,485 億 (交投暢旺)" },
+            { code: "800700", name: "恒生科技 HSTECH", price: 4580.40, prevClose: 4465.20, extra: "科指成交: 423 億 (科技領漲)" },
+            { code: "800100", name: "國企指數 HSCEI", price: 7320.15, prevClose: 7235.00, extra: "南向北水淨流入: +48.6 億" },
+            { code: "FX_MACRO", name: "離岸人民幣 USD/CNH", price: 7.2340, prevClose: 7.2480, extra: "匯率走強 • 利好中資股估值", isFx: true }
+        ];
+
+        // 自選核心權重股數據
+        const stocksData = [
+            { code: "00700", name: "騰訊控股", price: 418.60, prevClose: 408.00, low: 409.50, high: 420.00, volumeRatio: 1.85, turnoverBil: 102.56 },
+            { code: "09988", name: "阿里巴巴-W", price: 94.85, prevClose: 92.10, low: 92.20, high: 95.30, volumeRatio: 2.15, turnoverBil: 64.69 },
+            { code: "03690", name: "美團-W", price: 176.40, prevClose: 171.20, low: 171.00, high: 177.50, volumeRatio: 2.30, turnoverBil: 62.45 },
+            { code: "01810", name: "小米集團-W", price: 28.65, prevClose: 28.90, low: 28.40, high: 29.15, volumeRatio: 0.92, turnoverBil: 28.22 },
+            { code: "09618", name: "京東集團-SW", price: 148.20, prevClose: 145.00, low: 145.10, high: 149.00, volumeRatio: 1.45, turnoverBil: 21.04 },
+            { code: "00005", name: "滙豐控股", price: 71.85, prevClose: 71.50, low: 71.45, high: 72.00, volumeRatio: 0.88, turnoverBil: 13.58 },
+            { code: "01299", name: "友邦保險", price: 61.20, prevClose: 61.80, low: 60.95, high: 61.90, volumeRatio: 1.12, turnoverBil: 13.04 },
+            { code: "00388", name: "香港交易所", price: 312.40, prevClose: 304.00, low: 305.00, high: 314.00, volumeRatio: 1.95, turnoverBil: 27.80 }
+        ];
+
+        // 機構大單逐筆成交紀錄
+        const bigOrdersData = [
+            { time: "14:42:18", code: "00700", name: "騰訊控股", direction: "BUY", price: 418.60, volume: 15000, amountWan: 627.9 },
+            { time: "14:41:05", code: "09988", name: "阿里巴巴-W", direction: "BUY", price: 94.80, volume: 45000, amountWan: 426.6 },
+            { time: "14:38:52", code: "03690", name: "美團-W", direction: "BUY", price: 176.20, volume: 20000, amountWan: 352.4 },
+            { time: "14:35:10", code: "01810", name: "小米集團-W", direction: "SELL", price: 28.65, volume: 80000, amountWan: 229.2 },
+            { time: "14:31:44", code: "00388", name: "香港交易所", direction: "BUY", price: 312.00, volume: 12000, amountWan: 374.4 },
+            { time: "14:28:19", code: "01299", name: "友邦保險", direction: "SELL", price: 61.25, volume: 35000, amountWan: 214.4 },
+            { time: "14:22:03", code: "00700", name: "騰訊控股", direction: "BUY", price: 417.80, volume: 10000, amountWan: 417.8 }
+        ];
+
+        // 即時異動預警日誌
+        const alertsData = [
+            { time: "14:42:18", code: "00700", name: "騰訊控股", type: "機構特大單成交", price: 418.60, msg: "主動買入(外盤) 單筆成交 627.9 萬港元 (15,000 股)" },
+            { time: "14:38:55", code: "03690", name: "美團-W", type: "放量強勢破頂", price: 176.40, msg: "量比達 2.30 倍，緊貼日內高位 (83%)，升幅 +3.04%" },
+            { time: "14:15:12", code: "09988", name: "阿里巴巴-W", type: "單日大幅急升", price: 94.85, msg: "今日急升 +2.99% | 量比: 2.15" },
+            { time: "13:40:05", code: "00388", name: "香港交易所", type: "單日大幅急升", price: 312.40, msg: "今日急升 +2.76% | 量比: 1.95" }
+        ];
+
+        // 盤後量化選股觀察池
+        const scannerResultsData = [
+            { code: "03690", name: "美團-W", close: 176.40, changePct: 3.04, volRatio5d: 2.30, rsi14: 66.8, distMa20: 5.4, signals: ["🚀 放量突破20日新高", "📈 均線多頭排列", "🔥 異常放量"], score: 90 },
+            { code: "09988", name: "阿里巴巴-W", close: 94.85, changePct: 2.99, volRatio5d: 2.15, rsi14: 62.4, distMa20: 4.1, signals: ["🚀 放量突破20日新高", "🔥 異常放量"], score: 65 },
+            { code: "00700", name: "騰訊控股", close: 418.60, changePct: 2.60, volRatio5d: 1.85, rsi14: 61.2, distMa20: 3.2, signals: ["📈 均線多頭排列"], score: 50 },
+            { code: "02269", name: "藥明生物", close: 15.80, changePct: 1.94, volRatio5d: 1.35, rsi14: 29.5, distMa20: -8.2, signals: ["💎 RSI超賣止跌陽線"], score: 35 }
+        ];
+
+        // ==========================================
+        // 2. 輔助配色與格式化函數
+        // ==========================================
+        function getTrendColors(val) {
+            if (val > 0) {
+                return isHkColor
+                    ? { text: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/25", badge: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" }
+                    : { text: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10 border-rose-500/25", badge: "bg-rose-500/15 text-rose-600 dark:text-rose-400" };
+            } else if (val < 0) {
+                return isHkColor
+                    ? { text: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10 border-rose-500/25", badge: "bg-rose-500/15 text-rose-600 dark:text-rose-400" }
+                    : { text: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/25", badge: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" };
+            }
+            return { text: "text-slate-500", bg: "bg-slate-500/10 border-slate-500/20", badge: "bg-slate-500/15 text-slate-500" };
+        }
+
+        function formatSigned(num, decimals = 2) {
+            return (num > 0 ? "+" : "") + num.toFixed(decimals);
+        }
+
+        function updateClock() {
+            const now = new Date();
+            document.getElementById("last-update-time").textContent = now.toTimeString().split(" ")[0];
+        }
+
+        // ==========================================
+        // 3. 各模組渲染函數
+        // ==========================================
+        function renderMacroCards() {
+            const container = document.getElementById("macro-cards-container");
+            container.innerHTML = indicesData.map(item => {
+                const diff = item.price - item.prevClose;
+                const pct = (diff / item.prevClose) * 100;
+                const colors = getTrendColors(diff);
+                const priceStr = item.isFx ? item.price.toFixed(4) : item.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const diffStr = item.isFx ? formatSigned(diff, 4) : formatSigned(diff, 2);
+
+                return `
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition">
+                        <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
+                            <span class="font-semibold">${item.name}</span>
+                            <span class="font-mono opacity-75">${item.code}</span>
+                        </div>
+                        <div class="flex items-baseline justify-between gap-2 my-1">
+                            <span class="text-2xl font-extrabold font-mono tabular-nums">${priceStr}</span>
+                            <span class="text-xs font-bold font-mono tabular-nums px-2 py-0.5 rounded-lg ${colors.badge}">
+                                ${diffStr} (${formatSigned(pct)}%)
+                            </span>
+                        </div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                            ${item.extra}
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function renderWeightMatrix() {
+            const container = document.getElementById("weight-matrix-container");
+            const sorted = [...stocksData].sort((a, b) => {
+                const pctA = (a.price - a.prevClose) / a.prevClose;
+                const pctB = (b.price - b.prevClose) / b.prevClose;
+                return pctB - pctA;
+            });
+
+            container.innerHTML = sorted.map(s => {
+                const pct = ((s.price - s.prevClose) / s.prevClose) * 100;
+                const colors = getTrendColors(pct);
+                return `
+                    <div class="rounded-xl p-3 text-center border ${colors.bg} transition-transform hover:-translate-y-0.5">
+                        <div class="text-xs font-bold truncate">${s.name}</div>
+                        <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400">${s.code}</div>
+                        <div class="text-base font-extrabold font-mono tabular-nums my-1">${s.price.toFixed(2)}</div>
+                        <div class="text-xs font-bold font-mono tabular-nums ${colors.text}">${formatSigned(pct)}%</div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        function renderWatchlistTable() {
+            const tbody = document.getElementById("watchlist-table-body");
+            const query = document.getElementById("stock-search").value.trim().toLowerCase();
+            const sortBy = document.getElementById("sort-select").value;
+
+            let filtered = stocksData.filter(s =>
+                s.code.includes(query) || s.name.toLowerCase().includes(query)
+            );
+
+            filtered.sort((a, b) => {
+                if (sortBy === "volume_ratio") return b.volumeRatio - a.volumeRatio;
+                if (sortBy === "turnover") return b.turnoverBil - a.turnoverBil;
+                const pctA = (a.price - a.prevClose) / a.prevClose;
+                const pctB = (b.price - b.prevClose) / b.prevClose;
+                return pctB - pctA;
+            });
+
+            tbody.innerHTML = filtered.map(s => {
+                const pct = ((s.price - s.prevClose) / s.prevClose) * 100;
+                const colors = getTrendColors(pct);
+                const posPct = s.high > s.low ? Math.min(100, Math.max(0, ((s.price - s.low) / (s.high - s.low)) * 100)) : 50;
+
+                let signalHtml = `<span class="px-2 py-0.5 rounded-md text-xs bg-slate-100 dark:bg-slate-800 text-slate-500">➖ 正常波動</span>`;
+                if (s.volumeRatio >= 2.0 && pct >= 1.5) {
+                    signalHtml = `<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">🚀 放量強勢突破</span>`;
+                } else if (s.volumeRatio >= 1.8 && pct <= -1.5) {
+                    signalHtml = `<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400">⚠️ 放量急跌出貨</span>`;
+                } else if (s.volumeRatio >= 1.5) {
+                    signalHtml = `<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400">👀 成交明顯放大</span>`;
+                } else if (posPct >= 85) {
+                    signalHtml = `<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">🔥 緊貼日內高位</span>`;
+                }
+
+                return `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                        <td class="py-2.5 px-2">
+                            <div class="font-bold text-slate-900 dark:text-slate-100">${s.name}</div>
+                            <div class="text-xs font-mono text-slate-400">${s.code}.HK</div>
+                        </td>
+                        <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums">${s.price.toFixed(2)}</td>
+                        <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums ${colors.text}">${formatSigned(pct)}%</td>
+                        <td class="py-2.5 px-2 text-right font-mono tabular-nums ${s.volumeRatio >= 1.8 ? 'font-bold text-amber-500' : ''}">${s.volumeRatio.toFixed(2)}x</td>
+                        <td class="py-2.5 px-2">
+                            <div class="flex items-center gap-2">
+                                <div class="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                                    <div class="h-full bg-indigo-500 rounded-full" style="width: ${posPct.toFixed(0)}%"></div>
+                                </div>
+                                <span class="text-xs font-mono tabular-nums w-8 text-right">${posPct.toFixed(0)}%</span>
+                            </div>
+                        </td>
+                        <td class="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">${s.turnoverBil.toFixed(2)} 億</td>
+                        <td class="py-2.5 px-2 whitespace-nowrap">${signalHtml}</td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function renderAlertsFeed() {
+            const container = document.getElementById("alerts-feed-container");
+            container.innerHTML = alertsData.map(a => `
+                <div class="p-3 rounded-xl bg-amber-500/5 dark:bg-amber-500/10 border-l-4 border-amber-500 border border-amber-500/20">
+                    <div class="flex items-center justify-between text-xs mb-1">
+                        <span class="font-bold text-slate-900 dark:text-slate-100">${a.name} (${a.code})</span>
+                        <span class="font-mono text-slate-400">${a.time}</span>
+                    </div>
+                    <div class="text-xs font-bold text-amber-600 dark:text-amber-400 mb-0.5">
+                        ⚡ ${a.type} @ ${a.price.toFixed(2)}
+                    </div>
+                    <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">${a.msg}</p>
+                </div>
+            `).join("");
+        }
+
+        function renderBigOrders() {
+            const tbody = document.getElementById("big-orders-table-body");
+            const buyColorClass = isHkColor ? "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" : "text-rose-600 dark:text-rose-400 bg-rose-500/10";
+            const sellColorClass = isHkColor ? "text-rose-600 dark:text-rose-400 bg-rose-500/10" : "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10";
+
+            tbody.innerHTML = bigOrdersData.slice(0, 7).map(o => {
+                const isBuy = o.direction === "BUY";
+                const dirLabel = isBuy ? "主動買入(外盤)" : "主動賣出(內盤)";
+                const badgeClass = isBuy ? buyColorClass : sellColorClass;
+                return `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                        <td class="py-2 px-2 font-mono text-slate-500 dark:text-slate-400">${o.time}</td>
+                        <td class="py-2 px-2 font-semibold">${o.name} <span class="text-xs font-mono text-slate-400">(${o.code})</span></td>
+                        <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-md text-xs font-semibold ${badgeClass}">${dirLabel}</span></td>
+                        <td class="py-2 px-2 text-right font-mono tabular-nums">${o.price.toFixed(2)}</td>
+                        <td class="py-2 px-2 text-right font-mono tabular-nums text-slate-500">${o.volume.toLocaleString()}</td>
+                        <td class="py-2 px-2 text-right font-mono font-bold tabular-nums">${o.amountWan.toFixed(1)} 萬</td>
+                    </tr>
+                `;
+            }).join("");
+
+            const summaryMap = {};
+            bigOrdersData.forEach(o => {
+                if (!summaryMap[o.name]) summaryMap[o.name] = { buy: 0, sell: 0 };
+                if (o.direction === "BUY") summaryMap[o.name].buy += o.amountWan;
+                else summaryMap[o.name].sell += o.amountWan;
+            });
+
+            const labels = Object.keys(summaryMap);
+            const buyValues = labels.map(k => summaryMap[k].buy);
+            const sellValues = labels.map(k => summaryMap[k].sell);
+
+            const buyHex = isHkColor ? "#10b981" : "#ef4444";
+            const sellHex = isHkColor ? "#ef4444" : "#10b981";
+            const isDark = document.documentElement.classList.contains("dark");
+            const textColor = isDark ? "#cbd5e1" : "#475569";
+            const gridColor = isDark ? "rgba(148, 163, 184, 0.1)" : "rgba(148, 163, 184, 0.2)";
+
+            const ctx = document.getElementById("bigOrderChart").getContext("2d");
+            if (bigOrderChartInstance) {
+                bigOrderChartInstance.destroy();
+            }
+
+            bigOrderChartInstance = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: "主動買入(外盤) 萬港元", data: buyValues, backgroundColor: buyHex, borderRadius: 6 },
+                        { label: "主動賣出(內盤) 萬港元", data: sellValues, backgroundColor: sellHex, borderRadius: 6 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { color: textColor, font: { family: "Inter", size: 11 } } }
+                    },
+                    scales: {
+                        x: { ticks: { color: textColor, font: { size: 11 } }, grid: { display: false } },
+                        y: { ticks: { color: textColor, font: { family: "JetBrains Mono", size: 11 } }, grid: { color: gridColor } }
+                    }
+                }
+            });
+        }
+
+        function renderScannerTable() {
+            const tbody = document.getElementById("scanner-table-body");
+            tbody.innerHTML = scannerResultsData.map(r => {
+                const colors = getTrendColors(r.changePct);
+                const badges = r.signals.map(sig => `<span class="inline-block mr-1.5 mb-1 px-2 py-0.5 rounded-md text-xs font-medium bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20">${sig}</span>`).join("");
+                return `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
+                        <td class="py-2.5 px-2">
+                            <span class="font-bold">${r.name}</span>
+                            <span class="text-xs font-mono text-slate-400 ml-1">${r.code}</span>
+                        </td>
+                        <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums">${r.close.toFixed(2)}</td>
+                        <td class="py-2.5 px-2 text-right font-mono font-bold tabular-nums ${colors.text}">${formatSigned(r.changePct)}%</td>
+                        <td class="py-2.5 px-2 text-right font-mono tabular-nums">${r.volRatio5d.toFixed(2)}x</td>
+                        <td class="py-2.5 px-2 text-right font-mono tabular-nums ${r.rsi14 <= 32 ? 'text-emerald-500 font-bold' : ''}">${r.rsi14.toFixed(1)}</td>
+                        <td class="py-2.5 px-2 text-right font-mono tabular-nums">${formatSigned(r.distMa20, 1)}%</td>
+                        <td class="py-2.5 px-2">${badges}</td>
+                        <td class="py-2.5 px-2">
+                            <div class="flex items-center gap-2">
+                                <div class="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                                    <div class="h-full bg-emerald-500 rounded-full" style="width: ${r.score}%"></div>
+                                </div>
+                                <span class="text-xs font-mono font-bold w-9 text-right">${r.score}分</span>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function renderAll() {
+            updateClock();
+            renderMacroCards();
+            renderWeightMatrix();
+            renderWatchlistTable();
+            renderAlertsFeed();
+            renderBigOrders();
+            renderScannerTable();
+        }
+
+        // ==========================================
+        // 4. 互動切換控制與即時盤中模擬跳價引擎
+        // ==========================================
+        function toggleTheme() {
+            document.documentElement.classList.toggle("dark");
+            renderBigOrders();
+        }
+
+        function toggleColorConvention() {
+            isHkColor = !isHkColor;
+            document.getElementById("color-scheme-label").textContent = isHkColor
+                ? "港股配色 (綠升紅跌)"
+                : "A股/美股配色 (紅升綠跌)";
+            renderAll();
+        }
+
+        function toggleLiveSimulation() {
+            isLiveSimulating = !isLiveSimulating;
+            const icon = document.getElementById("live-btn-icon");
+            const label = document.getElementById("live-btn-label");
+            const dot = document.getElementById("live-indicator");
+            const statusText = document.getElementById("live-status-text");
+
+            if (isLiveSimulating) {
+                icon.className = "fa-solid fa-pause";
+                label.textContent = "暫停跳價";
+                dot.classList.add("live-dot", "bg-emerald-500");
+                dot.classList.remove("bg-slate-400");
+                statusText.textContent = "即時串流模擬中";
+            } else {
+                icon.className = "fa-solid fa-play";
+                label.textContent = "恢復跳價";
+                dot.classList.remove("live-dot", "bg-emerald-500");
+                dot.classList.add("bg-slate-400");
+                statusText.textContent = "已暫停更新";
+            }
+        }
+
+        setInterval(() => {
+            if (!isLiveSimulating) return;
+
+            indicesData.forEach(idx => {
+                if (!idx.isFx) {
+                    const delta = (Math.random() - 0.48) * 18;
+                    idx.price = Math.max(1000, idx.price + delta);
+                }
+            });
+
+            stocksData.forEach(s => {
+                const step = s.price * ((Math.random() - 0.48) * 0.0025);
+                s.price = Math.max(1, Number((s.price + step).toFixed(2)));
+                if (s.price > s.high) s.high = s.price;
+                if (s.price < s.low) s.low = s.price;
+            });
+
+            if (Math.random() < 0.35) {
+                const target = stocksData[Math.floor(Math.random() * stocksData.length)];
+                const isBuy = Math.random() > 0.38;
+                const lots = (Math.floor(Math.random() * 5) + 2) * 5000;
+                const amountWan = Number(((target.price * lots) / 10000).toFixed(1));
+                if (amountWan >= 100) {
+                    const nowTime = new Date().toTimeString().split(" ")[0];
+                    bigOrdersData.unshift({
+                        time: nowTime,
+                        code: target.code,
+                        name: target.name,
+                        direction: isBuy ? "BUY" : "SELL",
+                        price: target.price,
+                        volume: lots,
+                        amountWan: amountWan
+                    });
+                    if (bigOrdersData.length > 20) bigOrdersData.pop();
+                }
+            }
+
+            renderAll();
+        }, 2500);
+
+        window.addEventListener("DOMContentLoaded", renderAll);
+    </script>
+</body>
+</html>
